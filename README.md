@@ -1,71 +1,19 @@
-# MemoSen-Multimodal-Sentiment-Analysis
-This repository presents a multimodal sentiment analysis framework for Bengali memes, integrating visual and textual representations through deep vision–language fusion. The system is designed to address the cultural, linguistic, and stylistic challenges of sentiment understanding in low-resource Bengali meme content.
+# MemoSen: Multimodal Sentiment Analysis of Bengali Memes
 
-The proposed model is evaluated on the MemoSen dataset and demonstrates significant improvements over pretrained vision–language baselines.
+![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 
----
+Sentiment classification (positive, neutral, negative) of Bengali memes using both the image and its caption. Meme captions here mix Bangla, English and romanized Bangla, and the sentiment often depends on the picture as much as the words, so text-only or image-only models miss a lot. This repository has a custom fusion model (ResNet18 image features plus a frozen transformer text encoder with recurrent layers on top) and baselines built on pretrained vision-language models: CLIP, BLIP, ViLT, and a YOLOv11n + multilingual BERT pipeline.
 
-## 🔍 Overview
+The work is part of a manuscript currently under review (see [Paper](#paper)).
 
-Bengali memes often contain:
-- Embedded stylized text  
-- Cultural references  
-- Code-mixed language  
-- Sarcastic or implicit sentiment cues  
+## Dataset
 
-To effectively capture these characteristics, we propose a **hybrid multimodal architecture** combining:
-- **ResNet18** for image feature extraction  
-- **BERT / BanglaBERT** for textual understanding  
-- **Attention-based feature fusion** for cross-modal interaction  
-
----
-
-## 🧠 Model Architecture
-
-The system consists of the following components:
-
-- **Image Encoder**  
-  ResNet18 pretrained on ImageNet for extracting visual features.
-
-- **Text Encoder**  
-  BERT / BanglaBERT for modeling Bengali, English, and code-mixed captions.
-
-- **OCR Module**  
-  Extracts embedded Bengali text from memes using font-robust OCR.
-
-- **Multimodal Fusion**  
-  Concatenation and attention-based fusion of image and text embeddings.
-
-- **Classification Head**  
-  Fully connected layers with softmax activation for sentiment prediction.
-
-- **Optimizer**  
-  AdmW optimizer applied to enhance the performance.
-
-
-  
-**Sentiment Classes:**  
-Positive · Neutral · Negative
-
----
-
-## 📊 Dataset: MemoSen
-
-The MemoSen dataset is a curated Bengali meme sentiment dataset containing visual content and textual captions.
-
-### Dataset Overview
-
-<p align="center">
-  <img src="figures/dataset-overview.png" width="500">
-</p>
-
-*Overview of the MemoSen dataset showing the composition of meme samples across different modalities and caption types.*
-
-
-### Dataset Statistics
+The MemoSen dataset is read from `Dataset/multi-sent.xlsx` (columns `image_name`, `Captions`, `Label_Sentiment`) with the meme images in `Dataset/Memes/`. The dataset is not included in this repository.
 
 | Category | Count |
-|--------|-------|
+|---|---|
 | Total memes | 4,369 |
 | Positive | 1,348 |
 | Neutral | 291 |
@@ -74,122 +22,83 @@ The MemoSen dataset is a curated Bengali meme sentiment dataset containing visua
 | English captions | 467 |
 | Code-mixed captions | 1,357 |
 
-### Sentiment Distribution
-
 <p align="center">
-  <img src="figures/sentiment-distribution.png" width="500">
+  <img src="figures/dataset-overview.png" width="480" alt="MemoSen dataset overview">
+  <img src="figures/sentiment-distribution.png" width="480" alt="Sentiment class distribution">
 </p>
 
-*Distribution of sentiment classes in the MemoSen dataset, highlighting class imbalance across positive, neutral, and negative labels.*
+Neutral memes make up under 7% of the data, which is the main difficulty for every model below.
 
----
+## Models
 
-## ⚙️ Experimental Setup
+**Proposed fusion model** (`proposed-model.ipynb`). The notebook records the development path, from a small CNN + BiLSTM through GloVe-style embeddings and SE blocks to the final version:
 
-- **Backbones:** ResNet18 + BERT / BanglaBERT  
-- **Fusion Strategy:** Attention-based and concatenation  
-- **Loss Function:** Cross-entropy loss  
-- **Optimizer:** AdamW  
-- **Training:** Mixed precision, memory-aware batching  
-- **Evaluation Metrics:** Accuracy, Macro-F1, Confusion Matrix  
+- Image encoder: ImageNet-pretrained ResNet18, with average- and max-pooled features concatenated and projected to 128 dimensions.
+- Text encoder: a frozen transformer (`bert-base-uncased` or `csebuetnlp/banglabert`) followed by a BiLSTM and a BiGRU, mean-pooled and projected to 128 dimensions.
+- Fusion: concatenation of the two 128-d vectors, then a two-layer classifier with LayerNorm and dropout.
+- Training: AdamW, class-weighted focal loss, a class-balanced `WeightedRandomSampler`, image augmentation (flip, rotation, color jitter), step learning-rate schedule.
 
----
+**Baselines** (one notebook each, 80/20 random split):
 
-## 📈 Results Summary
+| Notebook | Model |
+|---|---|
+| `clip.ipynb` | `openai/clip-vit-base-patch32` |
+| `blip.ipynb` | `Salesforce/blip-itm-base-coco` |
+| `vilt.ipynb` | `dandelin/vilt-b32-mlm` |
+| `yolov11n+bert.ipynb` | YOLOv11n image features + `bert-base-multilingual-cased` |
 
-The proposed model outperforms:
-- BLIP  
-- CLIP  
-- ViLT  
-- Vision-only and Text-only baselines  
+## Results
 
-**Best Performance:**
-- **Accuracy:** 86%  
-- **Macro-F1:** 0.88
+Baselines on the 874-meme held-out split, final epoch, from the saved notebook outputs:
 
-### Confusion Matrix
+| Model | Accuracy | Macro F1 |
+|---|---|---|
+| ViLT | 0.65 | 0.43 |
+| CLIP | 0.62 | 0.37 |
+| BLIP | 0.62 | 0.37 |
+| YOLOv11n + mBERT | 0.586 | 0.531 (weighted) |
 
-<p align="center">
-  <img src="figures/output.png" width="500">
-</p>
+All four baselines rarely predict the neutral class, which keeps macro F1 low even when accuracy looks reasonable.
 
-*Confusion matrix of the proposed multimodal model on the MemoSen test set, illustrating class-wise prediction performance and error patterns.*
+The final runs of the proposed model in `proposed-model.ipynb` currently train and evaluate on the full dataset rather than a held-out split, so their saved scores are not comparable to the table above. A clean held-out evaluation of the proposed model is still to be added. The confusion matrix in `figures/output.png` comes from those runs.
 
+## Repository structure
 
-Ablation studies confirm the importance of:
-- Language-aware tokenization  
-- Sequential text modeling  
-- Attention-based multimodal fusion  
-
----
-
-## 🧪 Ablation Studies
-
-We analyze the contribution of each modality:
-- Text-only  
-- Image-only  
-- Image + Text (no attention)  
-- Full multimodal model  
-
-Results are visualized using:
-- Ablation bar plots  
-- Modality contribution analysis  
-
----
-
-## 📁 Repository Structure
-
-```text
+```
 .
-├── data/                   # Dataset splits and metadata
-├── blip.ipynb 
-├── clip.ipynb 
-├── vilt.ipynb
+├── proposed-model.ipynb       # fusion model, all development iterations
+├── clip.ipynb                 # CLIP baseline
+├── blip.ipynb                 # BLIP baseline
+├── vilt.ipynb                 # ViLT baseline
+├── yolov11n+bert.ipynb        # YOLOv11n + multilingual BERT baseline
+├── viewData.ipynb             # dataset inspection
 ├── figures/
-├── viewData.ipynb
-├── vit+banglabert.ipynb
-├── yolo11n+bert.ipynb
-├── proposed-model.ipynb  
-├── README.md
-└── requirements.txt
+│   ├── dataset-overview.png
+│   ├── sentiment-distribution.png
+│   └── output.png             # confusion matrix
+├── requirements.txt
+└── LICENSE
 ```
 
----
+## Getting started
 
-## 🚀 Getting Started
-### Installation
 ```bash
+git clone https://github.com/pramanik-souvik/MemoSen-Multimodal-Sentiment-Analysis.git
+cd MemoSen-Multimodal-Sentiment-Analysis
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
-### Training
-```bash
-jupyter-notebook
-```
 
-## 📝 Paper
+Place the dataset so that `Dataset/multi-sent.xlsx` and `Dataset/Memes/` sit in the repository root, then open the notebooks with `jupyter notebook`. A CUDA GPU is recommended.
 
-This repository accompanies the research paper:
+## Paper
 
-Multimodal Sentiment Analysis of Bengali Memes Using Vision–Language Fusion
-(Manuscript under submission)
+*Multimodal Sentiment Analysis of Bengali Memes Using Vision-Language Fusion.* Souvik Pramanik, S. M. Riaz Rahman Antu, Atikul Munna, Md. Ibrahim Khalil, Shak Mohammad Abyad. Manuscript under review, 2025. Citation details will be added once it is published.
 
-## 🤝 Acknowledgements
+## Acknowledgements
 
-- MemoSen dataset contributors
-- Open-source communities behind PyTorch and Hugging Face
-- Authors of ResNet and BERT
+Thanks to the MemoSen dataset contributors and to the maintainers of PyTorch, torchvision, Hugging Face Transformers and Ultralytics.
 
-## 📜 License
+## License
 
-This project is intended for academic and research use.
-Please cite the paper if you use this code or dataset.
-
-## 📌 Citation
-```bibtex
-@article{memosen_multimodal,
-  title={Multimodal Sentiment Analysis of Bengali Memes Using Vision–Language Fusion},
-  author={Souvik Pramanik, S.M. Riaz Rahman Antu, Atikul Munna, Md. Ibrahim Khalil, Shak Mohammad Abyad},
-  journal={Under Review},
-  year={2025}
-}
-```
+Code is released under the [MIT License](LICENSE). The MemoSen dataset is not covered by this license.
